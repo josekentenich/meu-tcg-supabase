@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meu TCG com Supabase</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 700px; margin: 30px auto; padding: 0 16px; background: #141414; color: #fff; }
+    input, select, button { padding: 8px 12px; margin: 4px 0; border-radius: 6px; border: none; }
+    button { cursor: pointer; font-weight: bold; }
+    .caixa { background: #222; padding: 16px; border-radius: 10px; margin-bottom: 16px; }
+    .carta { background: #2f2f2f; padding: 10px; border-radius: 8px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Meu Jogo TCG</h1>
+
+  <!-- TELA DE ENTRAR / CRIAR CONTA -->
+  <div id="area-login" class="caixa">
+    <h2>Entrar ou Criar Conta</h2>
+    <input id="nome-usuario" type="text" placeholder="Seu nick (só no cadastro)" /><br>
+    <input id="email" type="email" placeholder="Seu email" /><br>
+    <input id="senha" type="password" placeholder="Sua senha (mín. 6 letras)" /><br>
+    <button onclick="cadastrar()">Criar Conta</button>
+    <button onclick="entrar()">Entrar</button>
+  </div>
+
+  <!-- PERFIL DO JOGADOR -->
+  <div id="area-perfil" class="caixa" style="display:none;">
+    <h2>Olá, <span id="perfil-nick"></span> (<span id="perfil-cargo"></span>)</h2>
+    <p>Vitórias: <strong id="perfil-vitorias">0</strong> | Derrotas: <strong id="perfil-derrotas">0</strong></p>
+    <button onclick="sair()">Sair</button>
+  </div>
+
+  <!-- CRIAR CARTA (SÓ ADMIN CONSEGUE SALVAR NO BANCO) -->
+  <div id="area-admin" class="caixa" style="display:none;">
+    <h2>Adicionar Carta Global (Admin)</h2>
+    <input id="carta-nome" type="text" placeholder="Nome da carta" />
+    <input id="carta-tipo" type="text" placeholder="Tipo (ex: Monstro, Magia)" />
+    <input id="carta-atk" type="number" placeholder="ATK" style="width:80px" />
+    <input id="carta-hp" type="number" placeholder="HP" style="width:80px" /><br>
+    <input id="carta-desc" type="text" placeholder="Efeito / Descrição" style="width:95%" /><br>
+    <button onclick="criarCarta()">Salvar Carta Global</button>
+  </div>
+
+  <!-- CATÁLOGO GLOBAL (TODOS VEEM) -->
+  <div class="caixa">
+    <h2>Catálogo Global de Cartas</h2>
+    <div id="lista-cartas">Carregando...</div>
+  </div>
+
+  <script type="module">
+    import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+    const supabase = createClient('https://yeeivscrujoomuwlytdp.supabase.co', 'sb_publishable_ZL0L7CK-eVT-d68guTlEcw_xAHq_ovx');
+
+    window.cadastrar = async function() {
+      const email = document.getElementById('email').value;
+      const password = document.getElementById('senha').value;
+      const username = document.getElementById('nome-usuario').value || 'Jogador';
+      const { error } = await supabase.auth.signUp({ email, password, options: { data: { username } } });
+      if (error) return alert(error.message);
+      alert('Conta criada! Agora clique em Entrar.');
+    };
+
+    window.entrar = async function() {
+      const email = document.getElementById('email').value;
+      const password = document.getElementById('senha').value;
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) return alert(error.message);
+      await atualizarTela();
+    };
+
+    window.sair = async function() {
+      await supabase.auth.signOut();
+      location.reload();
+    };
+
+    window.criarCarta = async function() {
+      const carta = {
+        name: document.getElementById('carta-nome').value,
+        card_type: document.getElementById('carta-tipo').value,
+        atk: Number(document.getElementById('carta-atk').value || 0),
+        hp: Number(document.getElementById('carta-hp').value || 0),
+        description: document.getElementById('carta-desc').value
+      };
+      const { error } = await supabase.from('global_cards').insert([carta]);
+      if (error) return alert('Só admin pode criar carta! (' + error.message + ')');
+      alert('Carta salva no catálogo global!');
+      await carregarCartas();
+    };
+
+    async function carregarCartas() {
+      const { data } = await supabase.from('global_cards').select('*');
+      const div = document.getElementById('lista-cartas');
+      if (!data || data.length === 0) {
+        div.innerHTML = '<p>Nenhuma carta cadastrada ainda.</p>';
+        return;
+      }
+      div.innerHTML = data.map(c => `
+        <div class="carta">
+          <strong>${c.name}</strong> [${c.card_type}] — ATK: ${c.atk} / HP: ${c.hp}<br>
+          <small>${c.description}</small>
+        </div>
+      `).join('');
+    }
+
+    async function atualizarTela() {
+      const { data: { user } } = await supabase.auth.getUser();
+      await carregarCartas();
+      if (!user) return;
+
+      const { data: perfil } = await supabase.from('profiles').select('*').eq('id', user.id).single();
+      document.getElementById('area-login').style.display = 'none';
+      document.getElementById('area-perfil').style.display = 'block';
+      document.getElementById('perfil-nick').textContent = perfil.username;
+      document.getElementById('perfil-cargo').textContent = perfil.role;
+      document.getElementById('perfil-vitorias').textContent = perfil.wins;
+      document.getElementById('perfil-derrotas').textContent = perfil.losses;
+
+      if (perfil.role === 'admin') {
+        document.getElementById('area-admin').style.display = 'block';
+      }
+    }
+
+    atualizarTela();
+  </script>
+</body>
+</html>
